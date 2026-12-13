@@ -3,23 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Tribune — v3 (stade GLB)</title>
+<title>benji+ — Tribune</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#0a0a1a;font-family:system-ui,sans-serif}
-  #hud{position:fixed;top:0;left:0;right:0;padding:10px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;user-select:none;z-index:10}
-  #score{font-size:28px;font-weight:700;letter-spacing:2px;text-align:center}
-  #clock{font-size:14px;opacity:.85;text-align:center}
-  #comment{font-size:14px;margin-top:6px;opacity:.95;min-height:18px;text-align:center;background:rgba(0,0,0,0.5);padding:6px;border-radius:6px}
-  #loading{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:16px;background:rgba(0,0,0,0.85);padding:20px 30px;border-radius:8px;z-index:100;text-align:center;max-width:80%}
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif}
+  #scoreboard{position:fixed;top:0;left:0;right:0;padding:6px 10px;z-index:10;
+    background:linear-gradient(180deg,#000 0%,rgba(0,0,0,0.85) 100%);
+    border-bottom:2px solid #00d4ff;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .team{display:flex;align-items:center;gap:6px;flex:1}
+  .team.away{justify-content:flex-end}
+  .logo{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;
+    justify-content:center;color:#fff;font-weight:800;font-size:11px;flex-shrink:0;
+    box-shadow:0 0 0 2px rgba(255,255,255,0.15)}
+  .team-name{color:#fff;font-weight:700;font-size:13px;letter-spacing:0.5px;
+    text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .match-info{display:flex;flex-direction:column;align-items:center;min-width:90px}
+  .score{color:#fff;font-weight:900;font-size:22px;letter-spacing:2px;line-height:1}
+  .score .sep{margin:0 6px;color:#00d4ff}
+  .clock{color:#00d4ff;font-weight:700;font-size:12px;margin-top:2px}
+  .channel{display:flex;align-items:center;justify-content:center;margin-top:4px}
+  .benji-logo{background:#000;color:#fff;padding:2px 10px;border-radius:4px;
+    font-weight:900;font-size:14px;letter-spacing:-0.5px;border:1.5px solid #ff0033;
+    box-shadow:0 0 8px rgba(255,0,51,0.4)}
+  .benji-logo .plus{color:#ff0033}
+  #comment-bar{position:fixed;top:78px;left:0;right:0;padding:6px 14px;z-index:10;
+    text-align:center;color:#fff;font-size:13px;font-weight:600;
+    background:rgba(0,0,0,0.55);text-shadow:0 1px 3px #000;pointer-events:none}
+  #watermark{position:fixed;bottom:10px;left:10px;z-index:10;
+    color:rgba(255,255,255,0.5);font-size:11px;font-weight:700;
+    padding:3px 8px;border:1px solid rgba(255,255,255,0.15);border-radius:3px;
+    background:rgba(0,0,0,0.4);pointer-events:none;letter-spacing:0.5px}
+  #loading{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;
+    font-size:15px;background:rgba(0,0,0,0.9);padding:20px 30px;border-radius:8px;
+    z-index:100;text-align:center;max-width:80%;border:1px solid #00d4ff}
 </style>
 </head>
 <body>
-<div id="hud">
-  <div id="score">0 - 0</div>
-  <div id="clock">0:00</div>
-  <div id="comment">Chargement…</div>
+<div id="scoreboard">
+  <div class="team home">
+    <div class="logo" style="background:#2255dd">FCB</div>
+    <span class="team-name">Olympique Bleu</span>
+  </div>
+  <div class="match-info">
+    <div class="score"><span id="score-home">0</span><span class="sep">-</span><span id="score-away">0</span></div>
+    <div class="clock" id="clock">0:00</div>
+  </div>
+  <div class="team away">
+    <span class="team-name">Real Rouge</span>
+    <div class="logo" style="background:#dd3333">RER</div>
+  </div>
 </div>
+<div id="comment-bar"><span id="comment">Chargement…</span></div>
+<div id="watermark">benji+ • LIVE</div>
 <div id="loading">Chargement du stade 3D…</div>
+
 <script type="importmap">
 {"imports":{
   "three":"https://unpkg.com/three@0.160.0/build/three.module.js",
@@ -29,20 +65,24 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-// ---------- Terrain logique (ce que voit la simulation) ----------
+// ============ CONSTANTES ============
 const FW = 68, FL = 105;
 const HALF_W = FW/2, HALF_L = FL/2;
+const GOAL_W = 4;         // demi-largeur des buts (poteaux à ±4)
+const GOAL_H = 4;         // hauteur barre
+const TIME_SCALE = 45;    // 90 min = 2 min réelles
+const HALF_TIME = 2700;
+const FULL_TIME = 5400;
 
-// ---------- Scène ----------
+// ============ SCÈNE ============
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0a1a);
-scene.fog = new THREE.Fog(0x0a0a1a, 220, 420);
+scene.fog = new THREE.Fog(0x0a0a1a, 250, 500);
 
 const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.1, 800);
-const camLook = new THREE.Vector3(0, 2, 0);
-camera.position.set(0, 24, -70);
-camera.lookAt(camLook);
+camera.position.set(0, 28, -HALF_L - 20);
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
@@ -57,28 +97,37 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// ---------- Lumières ----------
+// ============ LUMIÈRES ============
 scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.3));
 const sun = new THREE.DirectionalLight(0xffffff, 0.6);
 sun.position.set(80, 150, 80);
 scene.add(sun);
 
-// ---------- État global ----------
+// ============ ÉTAT ============
 const state = {
-  possession: 'home',
-  ballTarget: new THREE.Vector3(0, 0, 0),
-  shot: false,
-  scoreHome: 0,
-  scoreAway: 0,
+  scoreHome: 0, scoreAway: 0,
   clock: 0,
-  running: false, // démarre après chargement du GLB
-  comment: "Chargement…",
-  hudTimer: 0,
-  goalPause: 0,
-  pitchY: 0
+  possession: 'home',
+  comment: 'Chargement…',
+  pitchY: 0,
+  halfTimePassed: false,
+  fullTimePassed: false
 };
 
-// ---------- Joueurs (créés plus tard, une fois PITCH_Y connu) ----------
+const ballState = {
+  owner: null,
+  vel: new THREE.Vector3(),
+  locked: 0,
+  lastTouch: null
+};
+
+const gameState = {
+  phase: 'loading', // loading, kickoff, playing, goal, corner, throwin, goalkick, halftime, fulltime
+  timer: 0,
+  pending: null
+};
+
+// ============ JOUEURS ============
 let homePlayers = [], awayPlayers = [], allPlayers = [];
 let ball = null;
 
@@ -89,51 +138,39 @@ function makePlayerModel(jerseyColor) {
   const shortsMat = new THREE.MeshLambertMaterial({color: 0x222222});
 
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 1.4, 8), jerseyMat);
-  torso.position.y = 2.6;
-  g.add(torso);
-
+  torso.position.y = 2.6; g.add(torso);
   const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.5, 8), shortsMat);
-  shorts.position.y = 1.75;
-  g.add(shorts);
-
+  shorts.position.y = 1.75; g.add(shorts);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), skinMat);
-  head.position.y = 3.65;
-  g.add(head);
-
+  head.position.y = 3.65; g.add(head);
   const hair = new THREE.Mesh(
     new THREE.SphereGeometry(0.44, 10, 10, 0, Math.PI*2, 0, Math.PI/2),
     new THREE.MeshLambertMaterial({color: 0x222222})
   );
-  hair.position.y = 3.7;
-  g.add(hair);
+  hair.position.y = 3.7; g.add(hair);
 
   const armGeo = new THREE.CylinderGeometry(0.13, 0.13, 1.1, 6);
   const leftArm = new THREE.Mesh(armGeo, skinMat);
-  leftArm.position.set(-0.75, 2.6, 0);
-  g.add(leftArm);
+  leftArm.position.set(-0.75, 2.6, 0); g.add(leftArm);
   const rightArm = new THREE.Mesh(armGeo, skinMat);
-  rightArm.position.set(0.75, 2.6, 0);
-  g.add(rightArm);
+  rightArm.position.set(0.75, 2.6, 0); g.add(rightArm);
 
   const legGeo = new THREE.CylinderGeometry(0.17, 0.15, 1.5, 6);
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.28, 1.55, 0);
   const leftLeg = new THREE.Mesh(legGeo, skinMat);
   leftLeg.position.y = -0.75;
-  leftLegPivot.add(leftLeg);
-  g.add(leftLegPivot);
+  leftLegPivot.add(leftLeg); g.add(leftLegPivot);
 
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(0.28, 1.55, 0);
   const rightLeg = new THREE.Mesh(legGeo, skinMat);
   rightLeg.position.y = -0.75;
-  rightLegPivot.add(rightLeg);
-  g.add(rightLegPivot);
+  rightLegPivot.add(rightLeg); g.add(rightLegPivot);
 
   return { group: g, leftLegPivot, rightLegPivot, leftArm, rightArm };
 }
 
-// Formation 4-4-2. Home attaque +Z.
 const HOME_FORM = [
   {x: 0, z: -45, gk: true},
   {x: -22, z: -30}, {x: -8, z: -32}, {x: 8, z: -32}, {x: 22, z: -30},
@@ -149,199 +186,310 @@ function makeTeam(formation, color, side, pitchY) {
     model.group.position.set(f.x, pitchY, f.z);
     scene.add(model.group);
     const p = { ...model, home: {x: f.x, z: f.z}, isGK: !!f.gk, side };
-    arr.push(p);
-    allPlayers.push(p);
+    arr.push(p); allPlayers.push(p);
   }
   return arr;
 }
 
-// ---------- Chargement GLB ----------
+// ============ CHARGEMENT GLB ============
 const $loading = document.getElementById('loading');
 const loader = new GLTFLoader();
+let controls = null;
 
-loader.load(
-  './football-stadium.glb',
-  (gltf) => {
-    const stadium = gltf.scene;
-    // Aligne la longueur du terrain GLB avec l'axe Z de notre simulation
-    stadium.rotation.y = Math.PI / 2;
-    stadium.updateMatrixWorld(true);
-    scene.add(stadium);
+loader.load('./football-stadium.glb', (gltf) => {
+  const stadium = gltf.scene;
+  stadium.rotation.y = Math.PI / 2;
+  stadium.updateMatrixWorld(true);
+  scene.add(stadium);
 
-    // Détecte la hauteur réelle du terrain via raycast vertical
-    const raycaster = new THREE.Raycaster();
-    raycaster.set(new THREE.Vector3(0, 60, 0), new THREE.Vector3(0, -1, 0));
-    const hits = raycaster.intersectObject(stadium, true);
-    let pitchY = 0;
-    if (hits.length > 0) {
-      // Le dernier hit = point le plus bas = la pelouse
-      pitchY = hits[hits.length - 1].point.y;
-    }
-    state.pitchY = pitchY;
-    console.log('Pitch Y détecté :', pitchY);
+  const raycaster = new THREE.Raycaster();
+  raycaster.set(new THREE.Vector3(0, 80, 0), new THREE.Vector3(0, -1, 0));
+  const hits = raycaster.intersectObject(stadium, true);
+  let pitchY = 0;
+  if (hits.length > 0) pitchY = hits[hits.length - 1].point.y;
+  state.pitchY = pitchY;
 
-    // Repositionne la caméra en tribune au-dessus du terrain
-    camera.position.set(0, pitchY + 26, -HALF_L - 18);
-    camLook.set(0, pitchY + 2, 0);
+  // Contrôles caméra libres
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, pitchY + 2, 0);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.minDistance = 15;
+  controls.maxDistance = 320;
+  controls.maxPolarAngle = Math.PI / 2.1;
+  controls.minPolarAngle = 0.15;
+  controls.panSpeed = 1.2;
+  controls.rotateSpeed = 0.6;
+  controls.zoomSpeed = 0.8;
+  controls.update();
 
-    // Crée les joueurs et le ballon à la bonne hauteur
-    homePlayers = makeTeam(HOME_FORM, 0x2255dd, 'home', pitchY);
-    awayPlayers = makeTeam(AWAY_FORM, 0xdd3333, 'away', pitchY);
+  homePlayers = makeTeam(HOME_FORM, 0x2255dd, 'home', pitchY);
+  awayPlayers = makeTeam(AWAY_FORM, 0xdd3333, 'away', pitchY);
 
-    ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.7, 14, 14),
-      new THREE.MeshLambertMaterial({color: 0xffffff})
-    );
-    ball.position.set(0, pitchY + 0.7, 0);
-    scene.add(ball);
+  ball = new THREE.Mesh(
+    new THREE.SphereGeometry(0.7, 14, 14),
+    new THREE.MeshLambertMaterial({color: 0xffffff})
+  );
+  ball.position.set(0, pitchY + 0.7, 0);
+  scene.add(ball);
 
-    // Petite foule approximative (à remplacer par des positions exactes plus tard)
-    addSimpleCrowd(pitchY);
-
-    // Lance la simulation
-    state.ballTarget.set(0, pitchY + 0.7, 0);
-    pickNextEvent();
-    state.running = true;
-    state.comment = "Coup d'envoi…";
-    $loading.style.display = 'none';
-
-    const box = new THREE.Box3().setFromObject(stadium);
-    console.log('Stade :', box.min, '→', box.max);
-  },
-  (p) => {
-    if (p.total) {
-      const pct = Math.floor((p.loaded / p.total) * 100);
-      $loading.textContent = `Chargement du stade… ${pct}%`;
-    }
-  },
-  (err) => {
-    console.error('GLB error:', err);
-    $loading.innerHTML = "❌ Impossible de charger <b>football-stadium.glb</b>.<br>Vérifie le nom du fichier et qu'il est à côté du HTML.";
+  // Coup d'envoi
+  resetForKickoff();
+  gameState.phase = 'kickoff';
+  gameState.timer = 2;
+  state.comment = 'Coup d\'envoi dans 2 secondes…';
+  $loading.style.display = 'none';
+}, (p) => {
+  if (p.total) {
+    const pct = Math.floor((p.loaded / p.total) * 100);
+    $loading.textContent = `Chargement du stade… ${pct}%`;
   }
-);
+}, (err) => {
+  console.error('GLB error:', err);
+  $loading.innerHTML = "❌ Impossible de charger <b>football-stadium.glb</b>.<br>Vérifie le nom et l'emplacement du fichier.";
+});
 
-// ---------- Foule simple (anneau approximatif) ----------
-function addSimpleCrowd(pitchY) {
-  const count = 900;
-  const geo = new THREE.BoxGeometry(0.6, 1.2, 0.6);
-  const mat = new THREE.MeshLambertMaterial();
-  const crowd = new THREE.InstancedMesh(geo, mat, count);
-  const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
-  for (let i = 0; i < count; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const tier = Math.random() < 0.55 ? 'lower' : 'upper';
-    const r = tier === 'lower'
-      ? 62 + Math.random() * 8
-      : 88 + Math.random() * 10;
-    const y = tier === 'lower'
-      ? pitchY + 12 + Math.random() * 3
-      : pitchY + 30 + Math.random() * 5;
-    dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
-    dummy.rotation.y = Math.random() * Math.PI * 2;
-    dummy.updateMatrix();
-    crowd.setMatrixAt(i, dummy.matrix);
-    color.setHSL(Math.random(), 0.65, 0.5);
-    crowd.setColorAt(i, color);
-  }
-  crowd.instanceMatrix.needsUpdate = true;
-  crowd.instanceColor.needsUpdate = true;
-  scene.add(crowd);
-}
-
-// ---------- Simulation match ----------
-const BALL_SPEED = 26;
-const TIME_SCALE = 18;
-
-function attackingDir(team){ return team === 'home' ? 1 : -1; }
-
-function pickNextEvent(){
-  if (!ball) return;
-  const team = state.possession;
-  const dir = attackingDir(team);
-  const goalZ = dir * HALF_L;
-  const dist = Math.abs(ball.position.z - goalZ);
-  const r = Math.random();
-
-  if (dist < 30 && r < 0.5){
-    state.shot = true;
-    const tx = (Math.random() - 0.5) * 16;
-    const ty = state.pitchY + 0.7 + Math.random() * 4.5;
-    state.ballTarget.set(tx, ty, goalZ);
-    state.comment = team === 'home' ? "⚡ Tir des Bleus !" : "⚡ Tir des Rouges !";
-    return;
-  }
-  if (r < 0.1){
-    state.possession = team === 'home' ? 'away' : 'home';
-    state.comment = state.possession === 'home' ? "Interception des Bleus !" : "Interception des Rouges !";
-    pickNextEvent();
-    return;
-  }
-  if (r < 0.72){
-    const nx = THREE.MathUtils.clamp(ball.position.x + (Math.random() - 0.5) * 15, -HALF_W+4, HALF_W-4);
-    const nz = THREE.MathUtils.clamp(ball.position.z + dir * (10 + Math.random() * 15), -HALF_L+3, HALF_L-3);
-    state.ballTarget.set(nx, state.pitchY + 0.7, nz);
-    state.comment = team === 'home' ? "Les Bleus avancent." : "Les Rouges avancent.";
-    return;
-  }
-  const mates = team === 'home' ? homePlayers : awayPlayers;
-  const nonGK = mates.filter(p => !p.isGK);
-  const ahead = nonGK.filter(p => (p.home.z - ball.position.z) * dir > 3);
-  const passTo = (ahead.length > 0 && Math.random() < 0.7)
-    ? ahead[Math.floor(Math.random() * ahead.length)]
-    : nonGK[Math.floor(Math.random() * nonGK.length)];
-  state.ballTarget.set(passTo.home.x, state.pitchY + 0.7, passTo.home.z);
-  state.comment = team === 'home' ? "Passe des Bleus." : "Passe des Rouges.";
-}
-
-function resolveArrival(){
-  if (state.shot){
-    state.shot = false;
-    const isGoal = Math.abs(ball.position.x) < 4 && (ball.position.y - state.pitchY) < 4;
-    if (isGoal){
-      if (state.possession === 'home') state.scoreHome++;
-      else state.scoreAway++;
-      state.comment = "⚽ BUUUUT !!!";
-      state.goalPause = 2.5;
-      ball.position.set(0, state.pitchY + 0.7, 0);
-    } else {
-      state.comment = "Raté ! Sortie de but.";
-      state.possession = state.possession === 'home' ? 'away' : 'home';
-      const gkTeam = state.possession === 'home' ? homePlayers : awayPlayers;
-      const gk = gkTeam.find(p => p.isGK);
-      ball.position.set(gk.group.position.x, state.pitchY + 0.7, gk.group.position.z);
-    }
-    return;
-  }
-  pickNextEvent();
-}
-
-function resetAfterGoal(){
+// ============ GESTION DES PHASES ============
+function resetForKickoff() {
+  ballState.owner = null;
+  ballState.vel.set(0, 0, 0);
+  ballState.locked = 0;
+  ballState.lastTouch = null;
   ball.position.set(0, state.pitchY + 0.7, 0);
-  state.ballTarget.set(0, state.pitchY + 0.7, 0);
-  state.possession = Math.random() < 0.5 ? 'home' : 'away';
-  for (const p of allPlayers){
-    p.group.position.x = p.home.x;
-    p.group.position.z = p.home.z;
+  for (const p of allPlayers) {
+    p.group.position.set(p.home.x, state.pitchY, p.home.z);
+    p.group.rotation.y = 0;
   }
-  pickNextEvent();
 }
 
-function updateBall(dt){
-  const bp = ball.position;
-  const tp = state.ballTarget;
-  const dx = tp.x - bp.x, dz = tp.z - bp.z;
+function startPlaying() {
+  state.possession = Math.random() < 0.5 ? 'home' : 'away';
+  const dir = state.possession === 'home' ? 1 : -1;
+  ballState.vel.set((Math.random()-0.5)*6, 3, dir * 12);
+  ballState.lastTouch = state.possession;
+  gameState.phase = 'playing';
+  state.comment = `Coup d'envoi — ${state.possession === 'home' ? 'Olympique Bleu' : 'Real Rouge'}`;
+}
+
+function scoreGoal(side) {
+  if (side === 'home') state.scoreHome++;
+  else state.scoreAway++;
+  state.comment = `⚽ BUT ! ${side === 'home' ? 'Olympique Bleu' : 'Real Rouge'}`;
+  gameState.phase = 'goal';
+  gameState.timer = 3;
+  ballState.owner = null;
+  ballState.vel.set(0, 0, 0);
+  ball.position.set(0, state.pitchY + 0.7, 0);
+}
+
+function triggerThrowIn(team) {
+  gameState.phase = 'throwin';
+  gameState.timer = 1;
+  gameState.pending = { team };
+  ballState.owner = null;
+  ballState.vel.set(0, 0, 0);
+  state.comment = `Touche pour ${team === 'home' ? 'Olympique Bleu' : 'Real Rouge'}`;
+}
+
+function triggerCorner(team, atPositiveZ) {
+  gameState.phase = 'corner';
+  gameState.timer = 1.5;
+  const cornerX = ball.position.x > 0 ? HALF_W - 1.5 : -HALF_W + 1.5;
+  const cornerZ = atPositiveZ ? HALF_L - 1.5 : -HALF_L + 1.5;
+  gameState.pending = { team, cornerX, cornerZ, goalZ: atPositiveZ ? HALF_L : -HALF_L };
+  ballState.owner = null;
+  ballState.vel.set(0, 0, 0);
+  state.comment = `Corner pour ${team === 'home' ? 'Olympique Bleu' : 'Real Rouge'}`;
+}
+
+function triggerGoalKick(defendingSide) {
+  gameState.phase = 'goalkick';
+  gameState.timer = 1.5;
+  const gkZ = defendingSide === 'home' ? -HALF_L + 6 : HALF_L - 6;
+  gameState.pending = { team: defendingSide, gkX: 0, gkZ };
+  ballState.owner = null;
+  ballState.vel.set(0, 0, 0);
+  state.comment = `Six mètres pour ${defendingSide === 'home' ? 'Olympique Bleu' : 'Real Rouge'}`;
+}
+
+function updateGameFlow(dt) {
+  switch (gameState.phase) {
+    case 'kickoff':
+      gameState.timer -= dt;
+      if (gameState.timer <= 0) startPlaying();
+      break;
+    case 'goal':
+      gameState.timer -= dt;
+      if (gameState.timer <= 0) {
+        resetForKickoff();
+        gameState.phase = 'kickoff';
+        gameState.timer = 2;
+        state.comment = 'Nouveau coup d\'envoi…';
+      }
+      break;
+    case 'corner':
+      gameState.timer -= dt;
+      if (gameState.timer <= 0) takeCorner();
+      break;
+    case 'throwin':
+      gameState.timer -= dt;
+      if (gameState.timer <= 0) takeThrowIn();
+      break;
+    case 'goalkick':
+      gameState.timer -= dt;
+      if (gameState.timer <= 0) takeGoalKick();
+      break;
+    case 'halftime':
+      gameState.timer -= dt;
+      if (gameState.timer <= 0) {
+        resetForKickoff();
+        gameState.phase = 'kickoff';
+        gameState.timer = 2;
+      }
+      break;
+  }
+}
+
+function takeCorner() {
+  const c = gameState.pending;
+  if (!c) { gameState.phase = 'playing'; return; }
+  ball.position.set(c.cornerX, state.pitchY + 0.7, c.cornerZ);
+  const targetX = (Math.random() - 0.5) * 10;
+  const targetZ = c.goalZ - Math.sign(c.goalZ) * 12;
+  const dx = targetX - c.cornerX;
+  const dz = targetZ - c.cornerZ;
   const d = Math.hypot(dx, dz);
-  if (d < 0.5){ resolveArrival(); return; }
-  const step = Math.min(BALL_SPEED * dt, d);
-  bp.x += dx/d * step;
-  bp.z += dz/d * step;
-  const baseY = state.pitchY + 0.7;
-  bp.y = Math.max(baseY, tp.y + (d > 3 ? Math.abs(Math.sin(performance.now()*0.01))*0.15 : 0));
+  ballState.vel.set(dx/d * 22, 10, dz/d * 22);
+  ballState.lastTouch = c.team;
+  state.possession = c.team;
+  ballState.locked = 0.2;
+  gameState.phase = 'playing';
+  gameState.pending = null;
 }
 
+function takeThrowIn() {
+  const t = gameState.pending;
+  if (!t) { gameState.phase = 'playing'; return; }
+  const tx = ball.position.x > 0 ? HALF_W - 1.5 : -HALF_W + 1.5;
+  const tz = THREE.MathUtils.clamp(ball.position.z, -HALF_L + 3, HALF_L - 3);
+  ball.position.set(tx, state.pitchY + 0.7, tz);
+  const mates = t.team === 'home' ? homePlayers : awayPlayers;
+  const nonGK = mates.filter(p => !p.isGK);
+  const target = nonGK[Math.floor(Math.random() * nonGK.length)];
+  const dx = target.home.x - tx;
+  const dz = target.home.z - tz;
+  const d = Math.hypot(dx, dz);
+  ballState.vel.set(dx/d * 15, 5, dz/d * 15);
+  ballState.lastTouch = t.team;
+  state.possession = t.team;
+  ballState.locked = 0.2;
+  gameState.phase = 'playing';
+  gameState.pending = null;
+}
+
+function takeGoalKick() {
+  const g = gameState.pending;
+  if (!g) { gameState.phase = 'playing'; return; }
+  ball.position.set(g.gkX, state.pitchY + 0.7, g.gkZ);
+  const targetZ = g.gkZ > 0 ? -20 : 20;
+  const targetX = (Math.random() - 0.5) * 25;
+  const dx = targetX - g.gkX;
+  const dz = targetZ - g.gkZ;
+  const d = Math.hypot(dx, dz);
+  ballState.vel.set(dx/d * 32, 12, dz/d * 32);
+  ballState.lastTouch = g.team;
+  state.possession = g.team;
+  ballState.locked = 0.2;
+  gameState.phase = 'playing';
+  gameState.pending = null;
+}
+
+// ============ PHYSIQUE BALLON ============
+function updateBallPhysics(dt) {
+  if (!ball) return;
+  if (ballState.locked > 0) ballState.locked -= dt;
+
+  if (ballState.owner) {
+    const o = ballState.owner;
+    const a = o.group.rotation.y;
+    ball.position.x = o.group.position.x + Math.sin(a) * 1.2;
+    ball.position.z = o.group.position.z + Math.cos(a) * 1.2;
+    ball.position.y = state.pitchY + 0.7;
+    return;
+  }
+
+  ball.position.x += ballState.vel.x * dt;
+  ball.position.y += ballState.vel.y * dt;
+  ball.position.z += ballState.vel.z * dt;
+  ballState.vel.y -= 32 * dt;
+
+  if (ball.position.y <= state.pitchY + 0.7) {
+    ball.position.y = state.pitchY + 0.7;
+    if (ballState.vel.y < 0) ballState.vel.y = 0;
+    const f = Math.pow(0.45, dt);
+    ballState.vel.x *= f;
+    ballState.vel.z *= f;
+  }
+
+  tryPickup();
+  checkOutOfBounds();
+}
+
+function tryPickup() {
+  if (gameState.phase !== 'playing') return;
+  if (ballState.locked > 0) return;
+  const speed = Math.hypot(ballState.vel.x, ballState.vel.z);
+  if (speed > 18) return;
+
+  let best = null, bestD = 2.5;
+  for (const p of allPlayers) {
+    if (p.isGK) {
+      const ownGoalZ = p.side === 'home' ? -HALF_L : HALF_L;
+      const inBox = Math.abs(ball.position.z - ownGoalZ) < 16.5 && Math.abs(ball.position.x) < 20;
+      if (!inBox) continue;
+    }
+    const d = p.group.position.distanceTo(ball.position);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+
+  if (best) {
+    ballState.owner = best;
+    ballState.vel.set(0, 0, 0);
+    ballState.lastTouch = best.side;
+    state.possession = best.side;
+  }
+}
+
+function checkOutOfBounds() {
+  if (gameState.phase !== 'playing') return;
+  const bp = ball.position;
+
+  if (Math.abs(bp.z) > HALF_L) {
+    // Franchissement de la ligne de but
+    if (Math.abs(bp.x) < GOAL_W && bp.y < state.pitchY + GOAL_H) {
+      const scoringSide = bp.z > 0 ? 'home' : 'away';
+      scoreGoal(scoringSide);
+      return;
+    }
+    // Sortie : corner ou six mètres
+    const defendingSide = bp.z > 0 ? 'away' : 'home';
+    if (ballState.lastTouch === defendingSide) {
+      triggerCorner(bp.z > 0 ? 'home' : 'away', bp.z > 0);
+    } else {
+      triggerGoalKick(defendingSide);
+    }
+    return;
+  }
+
+  if (Math.abs(bp.x) > HALF_W) {
+    const team = ballState.lastTouch === 'home' ? 'away' : 'home';
+    triggerThrowIn(team);
+  }
+}
+
+// ============ IA JOUEURS ============
 function animatePlayerModel(p, moving, speed) {
-  if (moving){
+  if (moving) {
     const t = performance.now() * 0.012 * (speed / 6);
     const swing = Math.min(speed * 0.13, 0.75);
     p.leftLegPivot.rotation.x = Math.sin(t) * swing;
@@ -356,121 +504,199 @@ function animatePlayerModel(p, moving, speed) {
   }
 }
 
-function updatePlayersAI(dt){
+function shootPlayer(player) {
+  const dir = player.side === 'home' ? 1 : -1;
+  const goalZ = dir * HALF_L;
+  const targetX = (Math.random() - 0.5) * 6;
+  const targetY = state.pitchY + 0.7 + Math.random() * (GOAL_H - 0.5);
+  const dx = targetX - ball.position.x;
+  const dz = goalZ - ball.position.z;
+  const d = Math.hypot(dx, dz);
+  ballState.vel.set(dx/d * 30, 8 + Math.random()*6, dz/d * 30);
+  ballState.owner = null;
+  ballState.lastTouch = player.side;
+  ballState.locked = 0.4;
+  state.comment = `⚡ Tir de ${player.side === 'home' ? 'l\'Olympique Bleu' : 'l\'AS Rouge'} !`;
+}
+
+function passPlayer(player) {
+  const mates = player.side === 'home' ? homePlayers : awayPlayers;
+  const dir = player.side === 'home' ? 1 : -1;
+  const nonGK = mates.filter(m => !m.isGK && m !== player);
+  const forward = nonGK.filter(m => (m.home.z - player.home.z) * dir > 0);
+  const target = forward.length > 0 && Math.random() < 0.6
+    ? forward[Math.floor(Math.random() * forward.length)]
+    : nonGK[Math.floor(Math.random() * nonGK.length)];
+
+  const dx = target.group.position.x - ball.position.x;
+  const dz = target.group.position.z - ball.position.z;
+  const d = Math.hypot(dx, dz);
+  const speed = Math.min(20, 10 + d * 0.3);
+  ballState.vel.set(dx/d * speed, 3, dz/d * speed);
+  ballState.owner = null;
+  ballState.lastTouch = player.side;
+  ballState.locked = 0.3;
+}
+
+function updateAI(dt) {
   const bp = ball.position;
   const possTeam = state.possession === 'home' ? homePlayers : awayPlayers;
   const defTeam = state.possession === 'home' ? awayPlayers : homePlayers;
-  const possNonGK = possTeam.filter(p => !p.isGK)
-    .sort((a, b) => a.group.position.distanceTo(bp) - b.group.position.distanceTo(bp));
-  const chasers = possNonGK.slice(0, 2);
-  const defNonGK = defTeam.filter(p => !p.isGK)
-    .sort((a, b) => a.group.position.distanceTo(bp) - b.group.position.distanceTo(bp));
-  const defChaser = defNonGK[0];
-  const dir = state.possession === 'home' ? 1 : -1;
+  const carrier = ballState.owner;
 
-  for (const p of allPlayers){
-    let target;
-    if (p.isGK){
+  const defNonGK = defTeam.filter(p => !p.isGK)
+    .sort((a,b) => a.group.position.distanceTo(bp) - b.group.position.distanceTo(bp));
+  const chaser = defNonGK[0];
+  const secondChaser = defNonGK[1];
+
+  for (const p of allPlayers) {
+    let target = null;
+    let maxSpeed = 8;
+
+    if (p.isGK) {
       const goalZ = p.side === 'home' ? -HALF_L : HALF_L;
-      target = new THREE.Vector3(
-        THREE.MathUtils.clamp(bp.x * 0.4, -5, 5), 0,
-        goalZ + Math.sign(-goalZ) * 1.5
-      );
-    } else if (possTeam.includes(p)){
-      if (chasers.includes(p)){
-        const offset = p === chasers[0] ? 0 : 4;
-        target = new THREE.Vector3(bp.x + offset, 0, bp.z);
-      } else {
-        const supportZ = p.home.z + dir * 6 + (bp.z - p.home.z) * 0.2;
-        target = new THREE.Vector3(p.home.x + (bp.x - p.home.x) * 0.25, 0, supportZ);
+      const bx = THREE.MathUtils.clamp(bp.x * 0.18, -6, 6);
+      target = new THREE.Vector3(bx, state.pitchY, goalZ + Math.sign(-goalZ) * 2);
+      maxSpeed = 6;
+    } else if (p === carrier) {
+      // Le gardien relance long
+      if (p.isGK) {
+        const dir = p.side === 'home' ? 1 : -1;
+        ballState.owner = null;
+        ballState.vel.set((Math.random()-0.5)*15, 12, dir * 30);
+        ballState.lastTouch = p.side;
+        ballState.locked = 0.5;
+        state.comment = 'Dégagement du gardien';
+        continue;
       }
-    } else if (p === defChaser){
-      target = new THREE.Vector3(bp.x, 0, bp.z);
-    } else {
-      const goalZ = p.side === 'home' ? -HALF_L : HALF_L;
+      const dir = p.side === 'home' ? 1 : -1;
+      const distToGoal = Math.abs(bp.z - dir * HALF_L);
+
+      // Décision
+      if (distToGoal < 28 && Math.random() < 0.55 * dt) {
+        shootPlayer(p);
+        continue;
+      } else if (Math.random() < 0.35 * dt) {
+        passPlayer(p);
+        continue;
+      }
+
+      // Dribble avec léger zigzag
+      const weave = Math.sin(performance.now() * 0.003 + p.home.x) * 2;
       target = new THREE.Vector3(
-        p.home.x * 0.5 + bp.x * 0.5, 0,
-        goalZ * 0.5 + bp.z * 0.5
+        bp.x + weave,
+        state.pitchY,
+        bp.z + dir * 3
       );
+      maxSpeed = 10;
+    } else if (p === chaser) {
+      target = new THREE.Vector3(bp.x, state.pitchY, bp.z);
+      maxSpeed = 9.5;
+    } else if (p === secondChaser) {
+      target = new THREE.Vector3(
+        bp.x + (Math.random()-0.5)*4,
+        state.pitchY,
+        bp.z + (Math.random()-0.5)*4
+      );
+      maxSpeed = 9;
+    } else if (possTeam.includes(p)) {
+      const formationOffsetX = (bp.x - p.home.x) * 0.25;
+      const formationOffsetZ = (bp.z - p.home.z) * 0.35;
+      target = new THREE.Vector3(
+        THREE.MathUtils.clamp(p.home.x + formationOffsetX, -HALF_W+3, HALF_W-3),
+        state.pitchY,
+        THREE.MathUtils.clamp(p.home.z + formationOffsetZ, -HALF_L+3, HALF_L-3)
+      );
+      maxSpeed = 8;
+    } else {
+      target = new THREE.Vector3(
+        p.home.x * 0.6 + bp.x * 0.4,
+        state.pitchY,
+        p.home.z * 0.7 + bp.z * 0.3
+      );
+      maxSpeed = 8.5;
     }
-    target.x = THREE.MathUtils.clamp(target.x, -HALF_W+1.5, HALF_W-1.5);
-    target.z = THREE.MathUtils.clamp(target.z, -HALF_L+1.5, HALF_L-1.5);
+
+    if (!target) continue;
 
     const dx = target.x - p.group.position.x;
     const dz = target.z - p.group.position.z;
     const d = Math.hypot(dx, dz);
-    const speed = (chasers.includes(p) || p === defChaser) ? 9.5 : 6.5;
-
     let moving = false;
-    if (d > 0.5){
-      const step = Math.min(speed * dt, d);
+    if (d > 0.3) {
+      const step = Math.min(maxSpeed * dt, d);
       p.group.position.x += dx/d * step;
       p.group.position.z += dz/d * step;
       p.group.rotation.y = Math.atan2(dx, dz);
       moving = true;
     }
-    p.group.position.y = state.pitchY;
-    animatePlayerModel(p, moving, speed);
+
+    if (!p.isGK) {
+      p.group.position.x = THREE.MathUtils.clamp(p.group.position.x, -HALF_W+1, HALF_W-1);
+      p.group.position.z = THREE.MathUtils.clamp(p.group.position.z, -HALF_L+1, HALF_L-1);
+    }
+
+    animatePlayerModel(p, moving, maxSpeed);
   }
 }
 
-function fmtClock(s){
+// ============ HUD ============
+const $scoreHome = document.getElementById('score-home');
+const $scoreAway = document.getElementById('score-away');
+const $clock = document.getElementById('clock');
+const $comment = document.getElementById('comment');
+
+function fmtClock(s) {
   const m = Math.floor(s/60);
   const ss = Math.floor(s%60).toString().padStart(2,'0');
   return `${m}:${ss}`;
 }
 
-const $score = document.getElementById('score');
-const $clock = document.getElementById('clock');
-const $comment = document.getElementById('comment');
-
-function updateHUD(dt){
-  state.hudTimer -= dt;
-  if (state.hudTimer > 0) return;
-  state.hudTimer = 0.15;
-  $score.textContent = `${state.scoreHome} - ${state.scoreAway}`;
-  $clock.textContent = fmtClock(state.clock);
+let hudTimer = 0;
+function updateHUD(dt) {
+  hudTimer -= dt;
+  if (hudTimer > 0) return;
+  hudTimer = 0.12;
+  $scoreHome.textContent = state.scoreHome;
+  $scoreAway.textContent = state.scoreAway;
+  $clock.textContent = fmtClock(Math.min(state.clock, FULL_TIME));
   $comment.textContent = state.comment;
 }
 
-// ---------- Boucle ----------
-let last = performance.now();
-let camSwayPhase = 0;
+// ============ MI-TEMPS / FIN ============
+function checkMatchTime() {
+  if (state.clock >= HALF_TIME && !state.halfTimePassed) {
+    state.halfTimePassed = true;
+    gameState.phase = 'halftime';
+    gameState.timer = 3;
+    state.comment = '⏸ Mi-temps';
+  }
+  if (state.clock >= FULL_TIME && !state.fullTimePassed) {
+    state.fullTimePassed = true;
+    gameState.phase = 'fulltime';
+    state.comment = `🏁 Fin du match — ${state.scoreHome} - ${state.scoreAway}`;
+  }
+}
 
-function loop(now){
+// ============ BOUCLE ============
+let last = performance.now();
+
+function loop(now) {
   const dt = Math.min((now - last)/1000, 0.1);
   last = now;
 
-  if (state.goalPause > 0){
-    state.goalPause -= dt;
-    if (state.goalPause <= 0) resetAfterGoal();
-  } else if (state.running && ball){
-    state.clock += dt * TIME_SCALE;
-    if (state.clock >= 5400){
-      state.clock = 5400;
-      state.running = false;
-      state.comment = "Fin du match.";
-    } else {
-      updateBall(dt);
-      updatePlayersAI(dt);
+  if (gameState.phase !== 'loading') {
+    updateGameFlow(dt);
+
+    if (gameState.phase === 'playing') {
+      state.clock += dt * TIME_SCALE;
+      updateBallPhysics(dt);
+      updateAI(dt);
+      checkMatchTime();
     }
   }
 
-  // Caméra supporter avec léger balancement
-  camSwayPhase += dt;
-  const swayX = Math.sin(camSwayPhase * 0.4) * 0.6;
-  const swayY = Math.sin(camSwayPhase * 0.6) * 0.3;
-  camera.position.set(swayX, state.pitchY + 26 + swayY, -HALF_L - 18);
-
-  if (ball){
-    const targetLook = new THREE.Vector3(
-      ball.position.x * 0.2,
-      state.pitchY + 2,
-      ball.position.z * 0.15
-    );
-    camLook.lerp(targetLook, 0.02);
-    camera.lookAt(camLook);
-  }
+  if (controls) controls.update();
 
   updateHUD(dt);
   renderer.render(scene, camera);
