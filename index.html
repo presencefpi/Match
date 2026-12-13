@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Tribune — Prototype</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#87ceeb;font-family:system-ui,sans-serif}
+  #hud{position:fixed;top:0;left:0;right:0;padding:10px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;user-select:none}
+  #score{font-size:26px;font-weight:700;letter-spacing:1px}
+  #clock{font-size:14px;opacity:.85}
+  #comment{font-size:14px;margin-top:6px;opacity:.95;min-height:18px}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="score">0 - 0</div>
+  <div id="clock">0:00</div>
+  <div id="comment">Coup d'envoi…</div>
+</div>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- Setup ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 120, 260);
+
+const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.1, 500);
+camera.position.set(0, 50, -95);
+const camLook = new THREE.Vector3(0, 2, 10);
+camera.lookAt(camLook);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Lights ----------
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334433, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(60, 120, 40);
+scene.add(sun);
+
+// ---------- Field ----------
+const FW = 68, FL = 105;
+const HALF_W = FW/2, HALF_L = FL/2;
+
+const field = new THREE.Mesh(
+  new THREE.PlaneGeometry(FW, FL),
+  new THREE.MeshLambertMaterial({color:0x2f7a2f})
+);
+field.rotation.x = -Math.PI/2;
+scene.add(field);
+
+for (let i=0;i<12;i++){
+  const s = new THREE.Mesh(
+    new THREE.PlaneGeometry(FW, FL/12),
+    new THREE.MeshLambertMaterial({color: i%2?0x2f7a2f:0x369036})
+  );
+  s.rotation.x = -Math.PI/2;
+  s.position.set(0, 0.01, -HALF_L + (FL/12)*(i+0.5));
+  scene.add(s);
+}
+
+const lineMat = new THREE.MeshBasicMaterial({color:0xffffff});
+const centerLine = new THREE.Mesh(new THREE.PlaneGeometry(FW, 0.4), lineMat);
+centerLine.rotation.x = -Math.PI/2;
+centerLine.position.y = 0.02;
+scene.add(centerLine);
+
+const circle = new THREE.Mesh(new THREE.RingGeometry(8, 8.4, 40), lineMat);
+circle.rotation.x = -Math.PI/2;
+circle.position.y = 0.02;
+scene.add(circle);
+
+function makeGoal(z){
+  const g = new THREE.Group();
+  const postMat = new THREE.MeshLambertMaterial({color:0xffffff});
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(8, 0.4, 0.4), postMat);
+  bar.position.set(0, 4, 0);
+  const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4, 0.4), postMat);
+  p1.position.set(-4, 2, 0);
+  const p2 = p1.clone(); p2.position.x = 4;
+  g.add(bar, p1, p2);
+  g.position.z = z;
+  scene.add(g);
+}
+makeGoal(HALF_L);
+makeGoal(-HALF_L);
+
+function makeStand(w, d, x, z, ry){
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(w, 18, d),
+    new THREE.MeshLambertMaterial({color:0x444455})
+  );
+  m.position.set(x, 9, z);
+  m.rotation.y = ry;
+  scene.add(m);
+}
+makeStand(FW+24, 14, 0, HALF_L+14, 0);
+makeStand(FW+24, 14, 0, -HALF_L-14, 0);
+makeStand(FL+28, 14, HALF_W+16, 0, Math.PI/2);
+makeStand(FL+28, 14, -HALF_W-16, 0, Math.PI/2);
+
+// ---------- Players ----------
+const HOME_COLOR = 0x2255dd;
+const AWAY_COLOR = 0xdd3333;
+
+function makePlayer(color){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.8, 2.6, 4, 8),
+    new THREE.MeshLambertMaterial({color})
+  );
+  body.position.y = 1.9;
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.7, 8, 8),
+    new THREE.MeshLambertMaterial({color:0xe6b58f})
+  );
+  head.position.y = 3.8;
+  g.add(body, head);
+  return g;
+}
+
+// home attacks +z
+const HOME_FORM = [
+  {x:0, z:-45, gk:true},
+  {x:-22,z:-30},{x:-8,z:-30},{x:8,z:-30},{x:22,z:-30},
+  {x:-22,z:-10},{x:-8,z:-10},{x:8,z:-10},{x:22,z:-10},
+  {x:-8,z:20},{x:8,z:20}
+];
+const AWAY_FORM = HOME_FORM.map(p => ({x:p.x, z:-p.z, gk:p.gk}));
+
+const homePlayers = [], awayPlayers = [], allPlayers = [];
+
+function makeTeam(formation, color, side){
+  const arr = [];
+  for (const f of formation){
+    const g = makePlayer(color);
+    g.position.set(f.x, 0, f.z);
+    scene.add(g);
+    const p = {
+      group: g,
+      home: {x:f.x, z:f.z},
+      isGK: !!f.gk,
+      speed: f.gk ? 4 : 7,
+      side
+    };
+    arr.push(p);
+    allPlayers.push(p);
+  }
+  return arr;
+}
+
+homePlayers.push(...makeTeam(HOME_FORM, HOME_COLOR, 'home'));
+awayPlayers.push(...makeTeam(AWAY_FORM, AWAY_COLOR, 'away'));
+
+// ---------- Ball ----------
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(0.7, 12, 12),
+  new THREE.MeshLambertMaterial({color:0xffffff})
+);
+ball.position.set(0, 0.7, 0);
+scene.add(ball);
+
+// ---------- Simulation ----------
+const state = {
+  possession: 'home',
+  ballTarget: new THREE.Vector3(0, 0.7, 0),
+  shot: false,
+  scoreHome: 0,
+  scoreAway: 0,
+  clock: 0,
+  running: true,
+  comment: "Coup d'envoi…",
+  hudTimer: 0
+};
+
+const BALL_SPEED = 28;
+const TIME_SCALE = 18; // 90 min de jeu ≈ 5 min réelles
+
+function attackingDir(team){ return team === 'home' ? 1 : -1; }
+
+function pickNextTarget(){
+  const team = state.possession;
+  const dir = attackingDir(team);
+  const goalZ = dir > 0 ? HALF_L : -HALF_L;
+  const distToGoal = Math.abs(ball.position.z - goalZ);
+  const r = Math.random();
+
+  if (distToGoal < 28 && r < 0.42){
+    state.shot = true;
+    state.ballTarget.set((Math.random()-0.5)*10, 0.7, goalZ + dir*1.5);
+    state.comment = team === 'home' ? "Tir de l'équipe bleue !" : "Tir de l'équipe rouge !";
+  } else if (r < 0.14){
+    state.possession = team === 'home' ? 'away' : 'home';
+    state.comment = state.possession === 'home' ? "Récupération des Bleus." : "Récupération des Rouges.";
+    pickNextTarget();
+  } else if (r < 0.75){
+    const nz = THREE.MathUtils.clamp(ball.position.z + dir*(8+Math.random()*14), -HALF_L+3, HALF_L-3);
+    const nx = THREE.MathUtils.clamp(ball.position.x + (Math.random()-0.5)*22, -HALF_W+3, HALF_W-3);
+    state.ballTarget.set(nx, 0.7, nz);
+    state.comment = team === 'home' ? "Les Bleus avancent." : "Les Rouges avancent.";
+  } else {
+    const mates = team === 'home' ? homePlayers : awayPlayers;
+    const m = mates[Math.floor(Math.random()*mates.length)];
+    state.ballTarget.set(m.group.position.x, 0.7, m.group.position.z);
+    state.comment = "Passe…";
+  }
+}
+
+function resolveArrival(){
+  if (state.shot){
+    state.shot = false;
+    const scored = Math.random() < 0.45;
+    if (scored){
+      if (state.possession === 'home') state.scoreHome++; else state.scoreAway++;
+      state.comment = "⚽ BUUUT !";
+      ball.position.set(0, 0.7, 0);
+      state.ballTarget.set(0, 0.7, 0);
+      state.possession = Math.random() < 0.5 ? 'home' : 'away';
+    } else {
+      state.comment = "Raté ! Sortie de but.";
+      state.possession = state.possession === 'home' ? 'away' : 'home';
+      const gkTeam = state.possession === 'home' ? homePlayers : awayPlayers;
+      const gk = gkTeam.find(p => p.isGK);
+      ball.position.set(gk.group.position.x, 0.7, gk.group.position.z);
+      state.ballTarget.copy(ball.position);
+    }
+    return;
+  }
+  pickNextTarget();
+}
+
+function updateBall(dt){
+  const bp = ball.position;
+  const tp = state.ballTarget;
+  const dx = tp.x - bp.x, dz = tp.z - bp.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.5){ resolveArrival(); return; }
+  const step = Math.min(BALL_SPEED*dt, d);
+  bp.x += dx/d * step;
+  bp.z += dz/d * step;
+  bp.y = 0.7 + (d > 3 ? Math.abs(Math.sin(performance.now()*0.01))*0.15 : 0);
+}
+
+function updatePlayers(dt){
+  const bp = ball.position;
+  for (const p of allPlayers){
+    let tx, tz;
+    if (p.isGK){
+      tx = THREE.MathUtils.clamp(bp.x*0.08, -6, 6);
+      tz = p.home.z + (bp.z - p.home.z)*0.02;
+    } else {
+      tx = p.home.x + (bp.x - p.home.x)*0.35;
+      tz = p.home.z + (bp.z - p.home.z)*0.35;
+    }
+    tx = THREE.MathUtils.clamp(tx, -HALF_W+2, HALF_W-2);
+    tz = THREE.MathUtils.clamp(tz, -HALF_L+2, HALF_L-2);
+
+    const dx = tx - p.group.position.x;
+    const dz = tz - p.group.position.z;
+    const d = Math.hypot(dx, dz);
+    const step = p.speed*dt;
+    if (d > step){
+      p.group.position.x += dx/d*step;
+      p.group.position.z += dz/d*step;
+    }
+    p.group.lookAt(bp.x, p.group.position.y, bp.z);
+  }
+}
+
+function fmtClock(s){
+  const m = Math.floor(s/60);
+  const ss = Math.floor(s%60).toString().padStart(2,'0');
+  return `${m}:${ss}`;
+}
+
+const $score = document.getElementById('score');
+const $clock = document.getElementById('clock');
+const $comment = document.getElementById('comment');
+
+function updateHUD(dt){
+  state.hudTimer -= dt;
+  if (state.hudTimer > 0) return;
+  state.hudTimer = 0.15;
+  $score.textContent = `${state.scoreHome} - ${state.scoreAway}`;
+  $clock.textContent = fmtClock(state.clock);
+  $comment.textContent = state.comment;
+}
+
+// ---------- Loop ----------
+let last = performance.now();
+function loop(now){
+  const dt = Math.min((now - last)/1000, 0.1);
+  last = now;
+
+  if (state.running){
+    state.clock += dt * TIME_SCALE;
+    if (state.clock >= 5400){
+      state.clock = 5400;
+      state.running = false;
+      state.comment = "Fin du match.";
+    } else {
+      updateBall(dt);
+      updatePlayers(dt);
+    }
+  }
+
+  const targetLook = new THREE.Vector3(ball.position.x*0.15, 2, ball.position.z*0.12 + 10);
+  camLook.lerp(targetLook, 0.02);
+  camera.lookAt(camLook);
+
+  updateHUD(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+pickNextTarget();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
